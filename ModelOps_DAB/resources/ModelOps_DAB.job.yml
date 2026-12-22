@@ -1,0 +1,45 @@
+# The main job for ModelOps_DAB.
+resources:
+  jobs:
+    ModelOps_DAB_job:
+      name: ModelOps_DAB_job
+      environments:
+        - environment_key: serverless_env
+          spec:
+            environment_version: "3" # Specifies the use of Serverless Compute
+            dependencies:
+              - shap == 0.48.0
+              - xgboost == 3.0.5
+
+      # trigger:
+      #   # Run this job every day, exactly one day from the last run; see https://docs.databricks.com/api/workspace/jobs/create#trigger
+      #   periodic:
+      #     interval: 1
+      #     unit: DAYS
+
+      #email_notifications:
+      #  on_failure:
+      #    - your_email@example.com
+      # parameters:
+      #   - name: env
+      #     default: "dev" # Default value (for manual runs or dev deployment)
+
+      tasks:
+        - task_key: ModelTraining
+          notebook_task:
+            notebook_path: ModelOps_DAB/src/ModelTraining
+            source: GIT
+            base_parameters:
+              env: ${bundle.target}
+        - task_key: ModelServing
+          depends_on:
+            - task_key: ModelTraining
+          notebook_task:
+            notebook_path: ModelOps_DAB/src/ModelServing
+            source: GIT
+            base_parameters:
+              env: ${bundle.target}
+      git_source:
+        git_url: https://jones5amamj@dev.azure.com/jones5amamj/IntroToMLOps/_git/ModelOps
+        git_provider: azureDevOpsServices
+        git_branch: ${bundle.target}

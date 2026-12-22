@@ -1,0 +1,223 @@
+# Starter pipeline
+# Start with a minimal pipeline that you can customize to build and deploy your code.
+# Add steps that build, run tests, deploy, and more:
+# https://aka.ms/yaml
+
+trigger:
+  batch: true
+  branches:
+    include:
+    - '*'
+
+  paths:
+    exclude:
+      - README.md
+      - .github
+
+############################################################
+# DEV STAGE - will execute if commits are made to DEV branch
+############################################################
+
+stages:
+- stage: onDev
+  variables:
+    - group: dev_variable_group
+  condition: |
+    eq(variables['Build.SourceBranch'], 'refs/heads/dev')
+  jobs:
+  - job: onDevJob
+    pool:
+      vmImage: 'ubuntu-24.04'
+
+    steps:
+    - script: env | sort
+      displayName: 'Print Environment Variables'
+
+    - script: curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+      displayName: 'Install Databricks CLI'
+
+    - script: |
+        databricks workspace list /Users/ --target $(env)
+      env:
+        DATABRICKS_HOST: $(DEV_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(DEV_DATABRICKS_TOKEN)
+      displayName: 'Run basic list command to validate the Databricks CLI is authenticated'
+  
+    - script: |
+          python -m pip install --upgrade pip nutter
+          python -m pip install wheel
+          python -m pip install setuptools
+          python -m pip install pytest
+          python -m pip install pyspark
+      displayName: 'Install dependencies' 
+
+    - script: |
+        cd */
+        databricks bundle validate --target $(env)
+      env:
+        DATABRICKS_HOST: $(DEV_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(DEV_DATABRICKS_TOKEN)
+      displayName: 'Run basic test to validate the Databricks Asset Bundle'
+
+    - script: |
+        cd */
+        databricks bundle deploy --target $(env)
+      env:
+        DATABRICKS_HOST: $(DEV_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(DEV_DATABRICKS_TOKEN) 
+      displayName: Deploy bundle for $(env) enviroment
+
+    - script: |
+        nutter run /Workspace/Users/admin@jones5amamjoutlookcom.onmicrosoft.com/ModelOps/ModelOps_DAB/tests/test_unit --cluster_id 1101-162505-xylvgh5n --junit_report  --timeout 600
+      env:
+        DATABRICKS_HOST: $(DEV_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(DEV_DATABRICKS_TOKEN)
+      displayName: 'Execute Nutter unit tests'
+
+    - task: PublishTestResults@2
+      condition: succeededOrFailed()
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: '**/test-*.xml' 
+        failTaskOnFailedTests: true
+
+####################################################################
+# Release STAGE - will execute if commits are made to release branch
+####################################################################
+- stage: onRelease
+  variables:
+    - group: staging_variable_group
+  condition: |
+    eq(variables['Build.SourceBranch'], 'refs/heads/staging')
+  jobs:
+  - job: onReleaseJob
+    pool:
+      vmImage: 'ubuntu-24.04'
+
+    steps:
+    - script: curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+      displayName: 'Install Databricks CLI'
+  
+    - script: env | sort
+      displayName: 'Print Environment Variables'
+
+    - checkout: self
+      displayName: 'Checkout & Build.Reason: $(Build.Reason) & Build.SourceBranchName: $(Build.SourceBranchName)'
+
+    - script: |
+        databricks workspace list /Users/ --target $(env)
+      env:
+        DATABRICKS_HOST: $(STAGING_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(STAGING_DATABRICKS_TOKEN)
+      displayName: 'Run basic list command to validate the Databricks CLI is authenticated'
+
+    - script: |
+          python -m pip install --upgrade pip nutter
+          python -m pip install wheel
+          python -m pip install setuptools
+          python -m pip install pytest
+          python -m pip install pyspark
+      displayName: 'Install dependencies' 
+
+    - script: |
+        cd */
+        databricks bundle validate --target $(env) 
+      env:
+        DATABRICKS_HOST: $(STAGING_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(STAGING_DATABRICKS_TOKEN)
+      displayName: 'Run basic test to validate the Databricks Asset Bundle'
+
+    - script: |
+        cd */
+        databricks bundle deploy --target $(env)
+      env:
+        DATABRICKS_HOST: $(STAGING_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(STAGING_DATABRICKS_TOKEN) 
+      displayName: Deploy bundle for $(env) enviroment
+  
+    - script: |
+        nutter run /Workspace/Users/admin@jones5amamjoutlookcom.onmicrosoft.com/.bundle/ModelOps_DAB/staging/files/tests/test_unit --cluster_id 1101-165658-yfycibsa --junit_report --timeout 600
+      env:
+        DATABRICKS_HOST: $(STAGING_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(STAGING_DATABRICKS_TOKEN)
+      displayName: 'Execute Nutter unit tests'
+  
+    - script: |
+        cd */
+        databricks bundle run --target $(env) ModelOps_DAB_job
+      env:
+        DATABRICKS_HOST: $(STAGING_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(STAGING_DATABRICKS_TOKEN) 
+      displayName: Run bundle for $(env) enviroment
+
+    - script: |
+        nutter run /Workspace/Users/admin@jones5amamjoutlookcom.onmicrosoft.com/.bundle/ModelOps_DAB/staging/files/tests/test_smoke --cluster_id 1101-165658-yfycibsa --junit_report --timeout 2400
+      env:
+        DATABRICKS_HOST: $(STAGING_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(STAGING_DATABRICKS_TOKEN)
+      displayName: 'Execute Nutter smoke tests'
+
+    - task: PublishTestResults@2
+      condition: succeededOrFailed()
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: '**/test-*.xml' 
+        failTaskOnFailedTests: true
+
+##############################################################
+# PROD STAGE - will execute if commits are made to prod branch
+#############################################################
+
+- stage: toProduction
+  variables:
+    - group: prod_variable_group
+  condition: |
+    eq(variables['Build.SourceBranch'], 'refs/heads/prod')
+  jobs:
+  - job: onProdJob
+    pool:
+      vmImage: 'ubuntu-24.04'
+
+    steps:
+    - script: curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+      displayName: 'Install Databricks CLI'
+
+    - script: env | sort
+      displayName: 'Print Environment Variables'
+
+    - checkout: self
+      displayName: 'Checkout & Build.Reason: $(Build.Reason) & Build.SourceBranchName: $(Build.SourceBranchName)'
+
+    - script: |
+        databricks workspace list /Users/ --target $(env)
+      env:
+        DATABRICKS_HOST: $(PROD_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(PROD_DATABRICKS_TOKEN)
+      displayName: 'Run basic list command to validate the Databricks CLI is authenticated'
+
+    - script: |
+        cd */
+        databricks bundle validate --target $(env)
+      env:
+        DATABRICKS_HOST: $(PROD_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(PROD_DATABRICKS_TOKEN) 
+      displayName: Validate bundle for $(env) enviroment
+
+    - script: |
+        cd */
+        databricks bundle deploy --target $(env)
+      env:
+        DATABRICKS_HOST: $(PROD_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(PROD_DATABRICKS_TOKEN) 
+      displayName: Deploy bundle for $(env) enviroment
+
+    - script: |
+        cd */
+        databricks bundle run --target $(env) ModelOps_DAB_job
+      env:
+        DATABRICKS_HOST: $(PROD_DATABRICKS_HOST)
+        DATABRICKS_TOKEN: $(PROD_DATABRICKS_TOKEN) 
+      displayName: Run bundle for $(env) enviroment
+
+
+      
