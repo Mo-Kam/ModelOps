@@ -40,6 +40,6 @@ resources:
             base_parameters:
               env: ${bundle.target}
       git_source:
-        git_url: https://jones5amamj@dev.azure.com/jones5amamj/IntroToMLOps/_git/ModelOps
-        git_provider: azureDevOpsServices
+        git_url: https://github.com/Mo-Kam/ModelOps.git
+        git_provider: github
         git_branch: ${bundle.target}
